@@ -14,6 +14,7 @@ import org.junit.Test;
 import com.celements.common.test.AbstractComponentTest;
 import com.celements.web.plugin.cmd.IMailObjectRole;
 import com.xpn.xwiki.api.Attachment;
+import com.xpn.xwiki.util.Util;
 import com.xpn.xwiki.web.Utils;
 
 public class CelMailSenderServiceTest extends AbstractComponentTest {
@@ -117,6 +118,7 @@ public class CelMailSenderServiceTest extends AbstractComponentTest {
 
   @Test
   public void testIsValidEmail_false() {
+    assertFalse(mailSender.isValidEmail(null));
     assertFalse(mailSender.isValidEmail(""));
     assertFalse(mailSender.isValidEmail("   "));
     assertFalse(mailSender.isValidEmail("  @     "));
@@ -128,6 +130,16 @@ public class CelMailSenderServiceTest extends AbstractComponentTest {
     assertFalse(mailSender.isValidEmail("a@abc.com b@abc.com"));
     assertFalse(mailSender.isValidEmail("a@abc.com,b@abc.com"));
     assertFalse(mailSender.isValidEmail("a@abc.com, b@abc.com"));
+    assertFalse(mailSender.isValidEmail("a@example.coma@example.com"));
+    assertFalse(mailSender.isValidEmail("a@example.com."));
+    assertFalse(mailSender.isValidEmail("r.s.@example.com"));
+    assertFalse(mailSender.isValidEmail(".a@example.com"));
+    assertFalse(mailSender.isValidEmail("a..b@example.com"));
+    assertFalse(mailSender.isValidEmail("a@example.com1500"));
+    assertFalse(mailSender.isValidEmail("a@bad_domain.example.com"));
+    assertFalse(mailSender.isValidEmail("a@-example.com"));
+    assertFalse(mailSender.isValidEmail("a@example-.com"));
+    assertFalse(mailSender.isValidEmail("a".repeat(65) + "@example.com"));
   }
 
   @Test
@@ -136,6 +148,19 @@ public class CelMailSenderServiceTest extends AbstractComponentTest {
     assertTrue(mailSender.isValidEmail("abc.xyz457@abc.newdomain"));
     assertTrue(mailSender.isValidEmail("abc+xyz@abc-\u00E7äöü\u0153.com"));
     assertTrue(mailSender.isValidEmail("givenname.surname+test@testdomain.com"));
+    assertTrue(mailSender.isValidEmail("/user@example.com"));
+    assertTrue(mailSender.isValidEmail("abc~def@example.com"));
+    assertTrue(mailSender.isValidEmail("user@example.xn--p1ai"));
+  }
+
+  @Test
+  public void testEmailRegexForClassDefinitions() {
+    Util util = new Util();
+    String regex = mailSender.getEmailValidationRegexForClassDefinitions();
+    assertTrue(util.match(regex, "/a~b+tag@dömäin.example"));
+    assertFalse(util.match(regex, "a.@example.com"));
+    assertFalse(util.match(regex, "a@example.com1500"));
+    assertFalse(util.match(regex, "a@example.com\n"));
   }
 
 }
