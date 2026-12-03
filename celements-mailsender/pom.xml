@@ -16,13 +16,13 @@
       </snapshots>
       <id>central</id>
       <name>repo</name>
-      <url>http://repo.jenkins-ci.org/repo</url>
+      <url>https://repo.maven.apache.org/maven2/</url>
     </repository>
     <repository>
       <snapshots />
       <id>snapshots</id>
       <name>public</name>
-      <url>http://repo.jenkins-ci.org/public</url>
+      <url>https://repo.jenkins-ci.org/public</url>
     </repository>
   </repositories>
   <dependencies>
