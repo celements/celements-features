@@ -17,6 +17,7 @@ import org.xwiki.model.reference.EntityReference;
 import com.celements.model.context.ModelContext;
 import com.celements.model.util.References;
 import com.celements.search.lucene.query.LuceneQuery;
+import com.google.common.primitives.Ints;
 import com.xpn.xwiki.XWikiContext;
 import com.xpn.xwiki.plugin.lucene.LucenePlugin;
 import com.xpn.xwiki.plugin.lucene.SearchResult;
@@ -28,6 +29,7 @@ public class LuceneSearchResult {
   private static final Logger LOGGER = LoggerFactory.getLogger(LuceneSearchResult.class);
 
   SearchResults searchResultsCache;
+  Integer totalHitCountCache;
   LucenePlugin lucenePlugin;
 
   private final String queryString;
@@ -92,6 +94,7 @@ public class LuceneSearchResult {
       this.offset = offset;
       // internal SearchResults.results.topDocs may only be called once with the same offset/limit
       searchResultsCache = null;
+      totalHitCountCache = null;
     }
     return this;
   }
@@ -105,6 +108,7 @@ public class LuceneSearchResult {
       this.limit = limit;
       // internal SearchResults.results.topDocs may only be called once with the same offset/limit
       searchResultsCache = null;
+      totalHitCountCache = null;
     }
     return this;
   }
@@ -152,6 +156,9 @@ public class LuceneSearchResult {
   }
 
   private List<SearchResult> getSearchResultList() throws LuceneSearchException {
+    if (getLimit() == 0) {
+      return Collections.emptyList();
+    }
     SearchResults results = luceneSearch();
     int offset = (getOffset() <= 0 ? 1 : getOffset() + 1);
     int limit = (getLimit() < 0 ? getSize() : getLimit());
@@ -161,7 +168,12 @@ public class LuceneSearchResult {
   public int getSize() throws LuceneSearchException {
     int hitcount;
     if (skipChecks) {
-      hitcount = luceneSearch().getTotalHitcount();
+      if (searchResultsCache != null) {
+        totalHitCountCache = searchResultsCache.getTotalHitcount();
+      } else if (totalHitCountCache == null) {
+        totalHitCountCache = luceneCount();
+      }
+      hitcount = totalHitCountCache;
     } else {
       hitcount = luceneSearch().getHitcount();
     }
@@ -169,12 +181,20 @@ public class LuceneSearchResult {
     return hitcount;
   }
 
+  private int luceneCount() throws LuceneSearchException {
+    try {
+      return getLucenePlugin().getTotalHitCount(queryString, null, getLanguageString());
+    } catch (IOException | ParseException exc) {
+      throw newLuceneSearchException(exc);
+    }
+  }
+
   SearchResults luceneSearch() throws LuceneSearchException {
     try {
       if (searchResultsCache == null) {
         if (skipChecks) {
           searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
-              getSortFieldsArray(), null, getLanguageString(), getContext());
+              getSortFieldsArray(), null, getLanguageString(), getMaxResults(), getContext());
         } else {
           searchResultsCache = getLucenePlugin().getSearchResults(queryString, getSortFieldsArray(),
               null, getLanguageString(), getContext());
@@ -189,6 +209,13 @@ public class LuceneSearchResult {
     } catch (ParseException exc) {
       throw newLuceneSearchException(exc);
     }
+  }
+
+  private int getMaxResults() {
+    if (limit <= 0) {
+      return -1;
+    }
+    return Ints.saturatedCast(Math.max(0L, offset) + limit);
   }
 
   private LuceneSearchException newLuceneSearchException(Throwable cause) {
