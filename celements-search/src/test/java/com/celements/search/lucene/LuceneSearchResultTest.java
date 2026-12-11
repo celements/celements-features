@@ -285,7 +285,7 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
     expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
         eq(""))).andReturn(0).once();
     expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()),
-        anyObject(String[].class), isNull(String.class), eq(""), same(context)))
+        anyObject(String[].class), isNull(String.class), eq(""), eq(-1), same(context)))
             .andReturn(sResultsMock).once();
     expect(sResultsMock.getTotalHitcount()).andReturn(1).atLeastOnce();
     expect(sResultsMock.getResults(1, 1)).andReturn(Arrays.asList(hitMock)).once();
@@ -377,7 +377,7 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
     SearchResults sResultsMock = createDefaultMock(SearchResults.class);
 
     expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()), capture(
-        sortFieldsCapture), isNull(String.class), eq(""), same(context))).andReturn(
+        sortFieldsCapture), isNull(String.class), eq(""), eq(-1), same(context))).andReturn(
             sResultsMock).once();
 
     replayDefault();

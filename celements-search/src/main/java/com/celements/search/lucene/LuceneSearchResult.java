@@ -17,6 +17,7 @@ import org.xwiki.model.reference.EntityReference;
 import com.celements.model.context.ModelContext;
 import com.celements.model.util.References;
 import com.celements.search.lucene.query.LuceneQuery;
+import com.google.common.primitives.Ints;
 import com.xpn.xwiki.XWikiContext;
 import com.xpn.xwiki.plugin.lucene.LucenePlugin;
 import com.xpn.xwiki.plugin.lucene.SearchResult;
@@ -192,14 +193,8 @@ public class LuceneSearchResult {
     try {
       if (searchResultsCache == null) {
         if (skipChecks) {
-          int maxResults = getMaxResults();
-          if (maxResults > 0) {
-            searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
-                getSortFieldsArray(), null, getLanguageString(), maxResults, getContext());
-          } else {
-            searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
-                getSortFieldsArray(), null, getLanguageString(), getContext());
-          }
+          searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
+              getSortFieldsArray(), null, getLanguageString(), getMaxResults(), getContext());
         } else {
           searchResultsCache = getLucenePlugin().getSearchResults(queryString, getSortFieldsArray(),
               null, getLanguageString(), getContext());
@@ -220,8 +215,7 @@ public class LuceneSearchResult {
     if (limit <= 0) {
       return -1;
     }
-    long sum = Math.max(0L, offset) + limit;
-    return (sum > Integer.MAX_VALUE) ? Integer.MAX_VALUE : (int) sum;
+    return Ints.saturatedCast(Math.max(0L, offset) + limit);
   }
 
   private LuceneSearchException newLuceneSearchException(Throwable cause) {

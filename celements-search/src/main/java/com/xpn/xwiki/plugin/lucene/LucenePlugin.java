@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
-import java.util.Set;
 
 import javax.validation.constraints.NotNull;
 
@@ -278,17 +277,20 @@ public class LucenePlugin extends XWikiDefaultPlugin {
     }
   }
 
-  int countHits(String query, String virtualWikiNames, String languages,
-      SearcherProvider searchProvider) throws IOException, ParseException {
+  int countHits(String query, String virtualWikiNames, String languages, SearcherProvider searchProvider)
+      throws IOException, ParseException {
     checkNotNull(searchProvider);
-    MultiSearcher searcher = new MultiSearcher(Iterables.toArray(
-        searchProvider.getSearchers(), IndexSearcher.class));
+    MultiSearcher searcher = new MultiSearcher(Iterables.toArray(searchProvider.getSearchers(), IndexSearcher.class));
     Query q = buildQuery(query, virtualWikiNames, languages);
-    TotalHitCountCollector collector = new TotalHitCountCollector();
-    searcher.search(q, collector);
-    int totalHits = collector.getTotalHits();
+    int totalHits = countHits(searcher, q);
     LOGGER.debug("countHits: query [{}] returned {} hits.", q, totalHits);
     return totalHits;
+  }
+
+  private int countHits(MultiSearcher searcher, Query q) throws IOException {
+    TotalHitCountCollector collector = new TotalHitCountCollector();
+    searcher.search(q, collector);
+    return collector.getTotalHits();
   }
 
   /**
@@ -451,23 +453,10 @@ public class LucenePlugin extends XWikiDefaultPlugin {
     Query q = buildQuery(query, virtualWikiNames, languages);
     LOGGER.debug("query is [{}]", q);
     // Perform the actual search
-    int configuredLimit = getResultLimit(skipChecks, context);
-    int resultLimit = (maxResults > 0) ? Math.min(configuredLimit, maxResults) : configuredLimit;
-    int collectorSize = Math.max(1, resultLimit);
-    boolean skipSearch = false;
-    if (collectorSize > PRE_COUNT_THRESHOLD) {
-      TotalHitCountCollector countCollector = new TotalHitCountCollector();
-      searcher.search(q, countCollector);
-      int totalHits = countCollector.getTotalHits();
-      if (totalHits == 0) {
-        collectorSize = 1;
-        skipSearch = true;
-      } else {
-        collectorSize = Math.min(resultLimit, totalHits);
-      }
-    }
-    TopDocsCollector<? extends ScoreDoc> results = createCollector(sort, collectorSize);
-    if (!skipSearch) {
+    int resultLimit = getEffectiveResultLimit(skipChecks, maxResults, context);
+    int collectorSize = determineCollectorSize(searcher, q, resultLimit);
+    TopDocsCollector<? extends ScoreDoc> results = createCollector(sort, Math.max(1, collectorSize));
+    if (collectorSize > 0) {
       searcher.search(q, results);
     }
     LOGGER.debug("search: query [{}] returned {} hits on result with hash-id [{}].",
@@ -477,12 +466,21 @@ public class LucenePlugin extends XWikiDefaultPlugin {
         context.getWiki(), context), context);
   }
 
-  TopDocsCollector<? extends ScoreDoc> createCollector(Sort sort, int collectorSize)
-      throws IOException {
-    if (sort != null) {
-      return TopFieldCollector.create(sort, collectorSize, true, true, false, false);
-    }
-    return TopScoreDocCollector.create(collectorSize, false);
+  private int getEffectiveResultLimit(boolean skipChecks, int maxResults, XWikiContext context) {
+    int configuredLimit = getResultLimit(skipChecks, context);
+    return (maxResults > 0) ? Math.min(configuredLimit, maxResults) : configuredLimit;
+  }
+
+  private int determineCollectorSize(MultiSearcher searcher, Query query, int limit) throws IOException {
+    int size = Math.max(1, limit);
+    if (size <= PRE_COUNT_THRESHOLD) return size;
+    return Math.min(limit, countHits(searcher, query));
+  }
+
+  TopDocsCollector<? extends ScoreDoc> createCollector(Sort sort, int size) throws IOException {
+    return (sort != null)
+        ? TopFieldCollector.create(sort, size, true, true, false, false)
+        : TopScoreDocCollector.create(size, false);
   }
 
   /**
@@ -508,19 +506,6 @@ public class LucenePlugin extends XWikiDefaultPlugin {
       query = query.substring(query.indexOf(":") + 1, query.length());
       QueryParser qp = new QueryParser(VERSION, property, getAnalyzer());
       parsedQuery = qp.parse(query);
-      bQuery.add(parsedQuery, BooleanClause.Occur.MUST);
-    } else if (query.startsWith("MULTI ")) {
-      // for fulltext search
-      // XXX several problems in Multi search:
-      // XXX 1. prefix "MULTI " not removed
-      // XXX 2. IndexUpdater.fields after restart empty
-      Set<String> collectedFields = indexUpdater.getCollectedFields();
-      String[] fields = collectedFields.toArray(new String[collectedFields.size()]);
-      BooleanClause.Occur[] flags = new BooleanClause.Occur[fields.length];
-      for (int i = 0; i < flags.length; i++) {
-        flags[i] = BooleanClause.Occur.SHOULD;
-      }
-      parsedQuery = MultiFieldQueryParser.parse(VERSION, query, fields, flags, getAnalyzer());
       bQuery.add(parsedQuery, BooleanClause.Occur.MUST);
     } else {
       String[] fields = new String[] { IndexFields.FULLTEXT, IndexFields.DOCUMENT_TITLE,
