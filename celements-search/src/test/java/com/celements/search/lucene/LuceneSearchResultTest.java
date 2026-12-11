@@ -274,6 +274,33 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
   }
 
   @Test
+  public void test_getResults_unbounded_prefersLiveSearchResultsCountOverCachedCount()
+      throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+    SearchResults sResultsMock = createDefaultMock(SearchResults.class);
+    SearchResult hitMock = createDefaultMock(SearchResult.class);
+    DocumentReference docRef = new DocumentReference("wiki", "Space", "Doc");
+
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andReturn(0).once();
+    expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()),
+        anyObject(String[].class), isNull(String.class), eq(""), same(context)))
+            .andReturn(sResultsMock).once();
+    expect(sResultsMock.getTotalHitcount()).andReturn(1).atLeastOnce();
+    expect(sResultsMock.getResults(1, 1)).andReturn(Arrays.asList(hitMock)).once();
+    expect(hitMock.getReference()).andReturn(docRef).once();
+
+    replayDefault();
+    assertEquals(0, result.getSize());
+    List<EntityReference> results = result.getResults();
+    assertEquals(1, result.getSize());
+    verifyDefault();
+
+    assertEquals(Arrays.asList(docRef), results);
+  }
+
+  @Test
   public void test_getSize_skipChecks_IOException() throws Exception {
     LuceneQuery query = new LuceneQuery();
     LuceneSearchResult result = newResult(query, null, null, true);

@@ -167,10 +167,10 @@ public class LuceneSearchResult {
   public int getSize() throws LuceneSearchException {
     int hitcount;
     if (skipChecks) {
-      if (totalHitCountCache == null) {
-        totalHitCountCache = (searchResultsCache != null)
-            ? searchResultsCache.getTotalHitcount()
-            : luceneCount();
+      if (searchResultsCache != null) {
+        totalHitCountCache = searchResultsCache.getTotalHitcount();
+      } else if (totalHitCountCache == null) {
+        totalHitCountCache = luceneCount();
       }
       hitcount = totalHitCountCache;
     } else {
