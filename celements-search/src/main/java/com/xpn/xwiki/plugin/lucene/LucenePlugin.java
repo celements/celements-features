@@ -466,12 +466,7 @@ public class LucenePlugin extends XWikiDefaultPlugin {
         collectorSize = Math.min(resultLimit, totalHits);
       }
     }
-    TopDocsCollector<? extends ScoreDoc> results;
-    if (sort != null) {
-      results = TopFieldCollector.create(sort, collectorSize, true, true, false, false);
-    } else {
-      results = TopScoreDocCollector.create(collectorSize, false);
-    }
+    TopDocsCollector<? extends ScoreDoc> results = createCollector(sort, collectorSize);
     if (!skipSearch) {
       searcher.search(q, results);
     }
@@ -480,6 +475,14 @@ public class LucenePlugin extends XWikiDefaultPlugin {
     // Transform the raw Lucene search results into XWiki-aware results
     return new SearchResults(q, results, searcher, searchProvider, skipChecks, new XWiki(
         context.getWiki(), context), context);
+  }
+
+  TopDocsCollector<? extends ScoreDoc> createCollector(Sort sort, int collectorSize)
+      throws IOException {
+    if (sort != null) {
+      return TopFieldCollector.create(sort, collectorSize, true, true, false, false);
+    }
+    return TopScoreDocCollector.create(collectorSize, false);
   }
 
   /**

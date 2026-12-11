@@ -4,6 +4,8 @@ import static com.celements.common.test.CelementsTestUtils.*;
 import static org.easymock.EasyMock.*;
 import static org.junit.Assert.*;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.apache.lucene.analysis.standard.StandardAnalyzer;
@@ -11,9 +13,14 @@ import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.search.Collector;
+import org.apache.lucene.search.Filter;
 import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
+import org.apache.lucene.search.TopDocsCollector;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.store.RAMDirectory;
 import org.junit.After;
 import org.junit.Before;
@@ -29,9 +36,13 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
   private IndexSearcher searcher;
   private SearcherProvider searcherProvider;
   private LucenePlugin plugin;
+  private List<Integer> observedCollectorSizes;
+  private int searchPassCount;
 
   @Before
   public void prepareTest() throws Exception {
+    observedCollectorSizes = new ArrayList<>();
+    searchPassCount = 0;
     directory = new RAMDirectory();
     IndexWriterConfig cfg = new IndexWriterConfig(LucenePlugin.VERSION,
         new StandardAnalyzer(LucenePlugin.VERSION));
@@ -56,10 +67,25 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
       }
       writer.commit();
     }
-    searcher = new IndexSearcher(directory, true);
+    searcher = new IndexSearcher(directory, true) {
+
+      @Override
+      public void search(Weight weight, Filter filter, Collector collector) throws IOException {
+        searchPassCount++;
+        super.search(weight, filter, collector);
+      }
+    };
     SearcherProviderManager manager = new SearcherProviderManager();
     searcherProvider = manager.createSearchProvider(List.of(searcher)).connect();
-    plugin = new LucenePlugin("lucene", LucenePlugin.class.getName(), getContext());
+    plugin = new LucenePlugin("lucene", LucenePlugin.class.getName(), getContext()) {
+
+      @Override
+      TopDocsCollector<? extends ScoreDoc> createCollector(Sort sort, int collectorSize)
+          throws IOException {
+        observedCollectorSizes.add(collectorSize);
+        return super.createCollector(sort, collectorSize);
+      }
+    };
   }
 
   @After
@@ -82,6 +108,8 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
     assertEquals(5, plugin.countHits("hello", null, null, searcherProvider));
     assertEquals(0, plugin.countHits("nonexistent", null, null, searcherProvider));
     verifyDefault();
+    assertTrue(observedCollectorSizes.isEmpty());
+    assertEquals(2, searchPassCount);
   }
 
   @Test
@@ -99,6 +127,8 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
 
     assertEquals(5, results.getTotalHitcount());
     assertEquals(2, page.size());
+    assertEquals(List.of(2), observedCollectorSizes);
+    assertEquals(1, searchPassCount);
   }
 
   @Test
@@ -116,6 +146,8 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
 
     assertEquals(0, results.getTotalHitcount());
     assertTrue(items.isEmpty());
+    assertEquals(List.of(1), observedCollectorSizes);
+    assertEquals(1, searchPassCount);
   }
 
   @Test
@@ -136,6 +168,8 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
     assertEquals(5, items.size());
     assertEquals("Doc5", items.get(0).getName());
     assertEquals("Doc1", items.get(4).getName());
+    assertEquals(List.of(5), observedCollectorSizes);
+    assertEquals(2, searchPassCount);
   }
 
 }

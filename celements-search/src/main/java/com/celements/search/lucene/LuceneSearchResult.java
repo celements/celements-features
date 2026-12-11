@@ -28,6 +28,7 @@ public class LuceneSearchResult {
   private static final Logger LOGGER = LoggerFactory.getLogger(LuceneSearchResult.class);
 
   SearchResults searchResultsCache;
+  Integer totalHitCountCache;
   LucenePlugin lucenePlugin;
 
   private final String queryString;
@@ -92,6 +93,7 @@ public class LuceneSearchResult {
       this.offset = offset;
       // internal SearchResults.results.topDocs may only be called once with the same offset/limit
       searchResultsCache = null;
+      totalHitCountCache = null;
     }
     return this;
   }
@@ -105,6 +107,7 @@ public class LuceneSearchResult {
       this.limit = limit;
       // internal SearchResults.results.topDocs may only be called once with the same offset/limit
       searchResultsCache = null;
+      totalHitCountCache = null;
     }
     return this;
   }
@@ -164,9 +167,12 @@ public class LuceneSearchResult {
   public int getSize() throws LuceneSearchException {
     int hitcount;
     if (skipChecks) {
-      hitcount = (searchResultsCache != null)
-          ? searchResultsCache.getTotalHitcount()
-          : luceneCount();
+      if (totalHitCountCache == null) {
+        totalHitCountCache = (searchResultsCache != null)
+            ? searchResultsCache.getTotalHitcount()
+            : luceneCount();
+      }
+      hitcount = totalHitCountCache;
     } else {
       hitcount = luceneSearch().getHitcount();
     }

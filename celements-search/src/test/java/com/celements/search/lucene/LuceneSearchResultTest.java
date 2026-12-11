@@ -242,12 +242,35 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
         eq("de"))).andReturn(42).once();
 
     replayDefault();
-    int ret = result.getSize();
+    int first = result.getSize();
+    int second = result.getSize();
     verifyDefault();
 
-    assertEquals(42, ret);
+    assertEquals(42, first);
+    assertEquals(42, second);
     assertNull("getSize with skipChecks should not populate searchResultsCache",
         result.searchResultsCache);
+  }
+
+  @Test
+  public void test_getSize_skipChecks_cacheClearedOnOffsetOrLimitChange() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andReturn(42).once();
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andReturn(43).once();
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andReturn(44).once();
+
+    replayDefault();
+    assertEquals(42, result.getSize());
+    result.setOffset(10);
+    assertEquals(43, result.getSize());
+    result.setLimit(20);
+    assertEquals(44, result.getSize());
+    verifyDefault();
   }
 
   @Test
