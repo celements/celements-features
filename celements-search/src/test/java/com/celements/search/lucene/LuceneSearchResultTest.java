@@ -234,6 +234,55 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
   }
 
   @Test
+  public void test_getSize_skipChecks_withoutCache() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, Arrays.asList("de"), true);
+
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq("de"))).andReturn(42).once();
+
+    replayDefault();
+    int ret = result.getSize();
+    verifyDefault();
+
+    assertEquals(42, ret);
+    assertNull("getSize with skipChecks should not populate searchResultsCache",
+        result.searchResultsCache);
+  }
+
+  @Test
+  public void test_getSize_skipChecks_IOException() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andThrow(new IOException()).once();
+
+    replayDefault();
+    try {
+      result.getSize();
+      fail("expected LuceneSearchException");
+    } catch (LuceneSearchException lse) {
+      // expected
+    }
+    verifyDefault();
+  }
+
+  @Test
+  public void test_getResults_zeroLimit() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+    result.setLimit(0);
+
+    replayDefault();
+    List<EntityReference> ret = result.getResults();
+    verifyDefault();
+
+    assertTrue(ret.isEmpty());
+    assertNull(result.searchResultsCache);
+  }
+
+  @Test
   public void test_LuceneSearch_alreadySet() throws Exception {
     LuceneQuery query = new LuceneQuery();
     boolean skipChecks = true;
@@ -279,6 +328,27 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
 
     expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()), capture(
         sortFieldsCapture), isNull(String.class), eq(""), same(context))).andReturn(
+            sResultsMock).once();
+
+    replayDefault();
+    SearchResults ret = result.luceneSearch();
+    verifyDefault();
+
+    assertEquals(Collections.emptyList(), Arrays.asList(sortFieldsCapture.getValue()));
+    assertSame(sResultsMock, ret);
+  }
+
+  @Test
+  public void test_LuceneSearch_withoutChecks_withOffsetAndLimit() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+    result.setOffset(10);
+    result.setLimit(20);
+    Capture<String[]> sortFieldsCapture = newCapture();
+    SearchResults sResultsMock = createDefaultMock(SearchResults.class);
+
+    expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()), capture(
+        sortFieldsCapture), isNull(String.class), eq(""), eq(30), same(context))).andReturn(
             sResultsMock).once();
 
     replayDefault();

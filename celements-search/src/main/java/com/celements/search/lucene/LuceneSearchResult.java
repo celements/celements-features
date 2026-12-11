@@ -152,6 +152,9 @@ public class LuceneSearchResult {
   }
 
   private List<SearchResult> getSearchResultList() throws LuceneSearchException {
+    if (getLimit() == 0) {
+      return Collections.emptyList();
+    }
     SearchResults results = luceneSearch();
     int offset = (getOffset() <= 0 ? 1 : getOffset() + 1);
     int limit = (getLimit() < 0 ? getSize() : getLimit());
@@ -161,7 +164,9 @@ public class LuceneSearchResult {
   public int getSize() throws LuceneSearchException {
     int hitcount;
     if (skipChecks) {
-      hitcount = luceneSearch().getTotalHitcount();
+      hitcount = (searchResultsCache != null)
+          ? searchResultsCache.getTotalHitcount()
+          : luceneCount();
     } else {
       hitcount = luceneSearch().getHitcount();
     }
@@ -169,12 +174,26 @@ public class LuceneSearchResult {
     return hitcount;
   }
 
+  private int luceneCount() throws LuceneSearchException {
+    try {
+      return getLucenePlugin().getTotalHitCount(queryString, null, getLanguageString());
+    } catch (IOException | ParseException exc) {
+      throw newLuceneSearchException(exc);
+    }
+  }
+
   SearchResults luceneSearch() throws LuceneSearchException {
     try {
       if (searchResultsCache == null) {
         if (skipChecks) {
-          searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
-              getSortFieldsArray(), null, getLanguageString(), getContext());
+          int maxResults = getMaxResults();
+          if (maxResults > 0) {
+            searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
+                getSortFieldsArray(), null, getLanguageString(), maxResults, getContext());
+          } else {
+            searchResultsCache = getLucenePlugin().getSearchResultsWithoutChecks(queryString,
+                getSortFieldsArray(), null, getLanguageString(), getContext());
+          }
         } else {
           searchResultsCache = getLucenePlugin().getSearchResults(queryString, getSortFieldsArray(),
               null, getLanguageString(), getContext());
@@ -189,6 +208,14 @@ public class LuceneSearchResult {
     } catch (ParseException exc) {
       throw newLuceneSearchException(exc);
     }
+  }
+
+  private int getMaxResults() {
+    if (limit <= 0) {
+      return -1;
+    }
+    long sum = Math.max(0L, offset) + limit;
+    return (sum > Integer.MAX_VALUE) ? Integer.MAX_VALUE : (int) sum;
   }
 
   private LuceneSearchException newLuceneSearchException(Throwable cause) {

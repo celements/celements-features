@@ -55,6 +55,7 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocsCollector;
 import org.apache.lucene.search.TopFieldCollector;
 import org.apache.lucene.search.TopScoreDocCollector;
+import org.apache.lucene.search.TotalHitCountCollector;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.LockObtainFailedException;
@@ -112,6 +113,8 @@ public class LucenePlugin extends XWikiDefaultPlugin {
   public static final int DEFAULT_RESULT_LIMIT = 1000;
 
   public static final int DEFAULT_RESULT_LIMIT_WITHOUT_CHECKS = 150000;
+
+  static final int PRE_COUNT_THRESHOLD = 10000;
 
   private static final String DEFAULT_ANALYZER = "org.apache.lucene.analysis.standard.StandardAnalyzer";
 
@@ -255,9 +258,37 @@ public class LucenePlugin extends XWikiDefaultPlugin {
   public SearchResults getSearchResultsWithoutChecks(String query, String[] sortField,
       String virtualWikiNames, String languages, XWikiContext context) throws IOException,
       ParseException {
+    return getSearchResultsWithoutChecks(query, sortField, virtualWikiNames, languages, -1,
+        context);
+  }
+
+  public SearchResults getSearchResultsWithoutChecks(String query, String[] sortField,
+      String virtualWikiNames, String languages, int maxResults, XWikiContext context)
+      throws IOException, ParseException {
     try (SearcherProvider searchProvider = getConnectedSearcherProvider()) {
-      return search(query, sortField, virtualWikiNames, languages, searchProvider, true, context);
+      return search(query, sortField, virtualWikiNames, languages, searchProvider, true,
+          maxResults, context);
     }
+  }
+
+  public int getTotalHitCount(String query, String virtualWikiNames, String languages)
+      throws IOException, ParseException {
+    try (SearcherProvider searchProvider = getConnectedSearcherProvider()) {
+      return countHits(query, virtualWikiNames, languages, searchProvider);
+    }
+  }
+
+  int countHits(String query, String virtualWikiNames, String languages,
+      SearcherProvider searchProvider) throws IOException, ParseException {
+    checkNotNull(searchProvider);
+    MultiSearcher searcher = new MultiSearcher(Iterables.toArray(
+        searchProvider.getSearchers(), IndexSearcher.class));
+    Query q = buildQuery(query, virtualWikiNames, languages);
+    TotalHitCountCollector collector = new TotalHitCountCollector();
+    searcher.search(q, collector);
+    int totalHits = collector.getTotalHits();
+    LOGGER.debug("countHits: query [{}] returned {} hits.", q, totalHits);
+    return totalHits;
   }
 
   /**
@@ -321,6 +352,13 @@ public class LucenePlugin extends XWikiDefaultPlugin {
   private SearchResults search(String query, String[] sortFields, String virtualWikiNames,
       String languages, SearcherProvider searchProvider, boolean skipChecks,
       XWikiContext context) throws IOException, ParseException {
+    return search(query, sortFields, virtualWikiNames, languages, searchProvider, skipChecks, -1,
+        context);
+  }
+
+  private SearchResults search(String query, String[] sortFields, String virtualWikiNames,
+      String languages, SearcherProvider searchProvider, boolean skipChecks, int maxResults,
+      XWikiContext context) throws IOException, ParseException {
     // Turn the sorting field names into SortField objects.
     SortField[] sorts = null;
     if ((sortFields != null) && (sortFields.length > 0)) {
@@ -338,7 +376,7 @@ public class LucenePlugin extends XWikiDefaultPlugin {
 
     // Perform the actual search
     return search(query, (sorts != null) ? new Sort(sorts) : null, virtualWikiNames, languages,
-        searchProvider, skipChecks, context);
+        searchProvider, skipChecks, maxResults, context);
   }
 
   /**
@@ -398,6 +436,13 @@ public class LucenePlugin extends XWikiDefaultPlugin {
   private SearchResults search(String query, Sort sort, String virtualWikiNames, String languages,
       SearcherProvider searchProvider, boolean skipChecks, XWikiContext context)
       throws IOException, ParseException {
+    return search(query, sort, virtualWikiNames, languages, searchProvider, skipChecks, -1,
+        context);
+  }
+
+  SearchResults search(String query, Sort sort, String virtualWikiNames, String languages,
+      SearcherProvider searchProvider, boolean skipChecks, int maxResults, XWikiContext context)
+      throws IOException, ParseException {
     checkNotNull(searchProvider);
     MultiSearcher searcher = new MultiSearcher(Iterables.toArray(
         searchProvider.getSearchers(), IndexSearcher.class));
@@ -406,14 +451,30 @@ public class LucenePlugin extends XWikiDefaultPlugin {
     Query q = buildQuery(query, virtualWikiNames, languages);
     LOGGER.debug("query is [{}]", q);
     // Perform the actual search
-    int resultLimit = getResultLimit(skipChecks, context);
+    int configuredLimit = getResultLimit(skipChecks, context);
+    int resultLimit = (maxResults > 0) ? Math.min(configuredLimit, maxResults) : configuredLimit;
+    int collectorSize = Math.max(1, resultLimit);
+    boolean skipSearch = false;
+    if (collectorSize > PRE_COUNT_THRESHOLD) {
+      TotalHitCountCollector countCollector = new TotalHitCountCollector();
+      searcher.search(q, countCollector);
+      int totalHits = countCollector.getTotalHits();
+      if (totalHits == 0) {
+        collectorSize = 1;
+        skipSearch = true;
+      } else {
+        collectorSize = Math.min(resultLimit, totalHits);
+      }
+    }
     TopDocsCollector<? extends ScoreDoc> results;
     if (sort != null) {
-      results = TopFieldCollector.create(sort, resultLimit, true, true, false, false);
+      results = TopFieldCollector.create(sort, collectorSize, true, true, false, false);
     } else {
-      results = TopScoreDocCollector.create(resultLimit, false);
+      results = TopScoreDocCollector.create(collectorSize, false);
     }
-    searcher.search(q, results);
+    if (!skipSearch) {
+      searcher.search(q, results);
+    }
     LOGGER.debug("search: query [{}] returned {} hits on result with hash-id [{}].",
         q, defer(() -> results.getTotalHits()), defer(() -> System.identityHashCode(results)));
     // Transform the raw Lucene search results into XWiki-aware results
