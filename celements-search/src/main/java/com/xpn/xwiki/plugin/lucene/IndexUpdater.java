@@ -23,12 +23,8 @@ import static com.google.common.collect.ImmutableMap.*;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -39,7 +35,6 @@ import java.util.stream.Stream;
 import javax.validation.constraints.NotNull;
 
 import org.apache.lucene.document.Document;
-import org.apache.lucene.document.Fieldable;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.store.Directory;
 import org.slf4j.Logger;
@@ -77,12 +72,6 @@ public class IndexUpdater {
   static final String PROP_INDEXING_INTERVAL = "xwiki.plugins.lucene.indexinterval";
 
   static final String PROP_COMMIT_INTERVAL = "xwiki.plugins.lucene.commitinterval";
-
-  /**
-   * Collecting all the fields for using up in search
-   */
-  private static final Set<String> COLLECTED_FIELDS = Collections.newSetFromMap(
-      new ConcurrentHashMap<String, Boolean>());
 
   final LucenePlugin plugin;
 
@@ -277,19 +266,8 @@ public class IndexUpdater {
       Document luceneDoc = new Document();
       data.addDataToLuceneDocument(luceneDoc);
       getLuceneExtensionService().extend(data, luceneDoc);
-      collectFields(luceneDoc);
       writer.updateDocument(data.getTerm(), luceneDoc);
       notify(data, new LuceneDocumentIndexedEvent(ref));
-    }
-
-    // collecting all the fields for using up in search
-    // FIXME (Marc Sladek) this doesn't work after restarts as long as there was no doc indexed with
-    // the required fields, move to database instead of ram? or is there another solution to the
-    // problem it tries to solve?
-    private void collectFields(Document luceneDoc) {
-      for (Fieldable field : luceneDoc.getFields()) {
-        COLLECTED_FIELDS.add(field.name());
-      }
     }
 
     private void removeFromIndex(AbstractIndexData data) throws IOException {
@@ -350,10 +328,6 @@ public class IndexUpdater {
       LOGGER.error("Failed to get the number of documents in Lucene index writer", e);
     }
     return n;
-  }
-
-  public Set<String> getCollectedFields() {
-    return new HashSet<>(COLLECTED_FIELDS);
   }
 
   public Directory getDirectory() {
