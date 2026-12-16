@@ -26,6 +26,7 @@ import org.apache.lucene.store.RAMDirectory;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.EntityReference;
 
@@ -83,15 +84,8 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
           return search(query, sort, virtualWikiNames, languages, sp, true, maxResults, context);
         }
       }
-
-      @Override
-      public int getTotalHitCount(String query, String virtualWikiNames, String languages)
-          throws IOException, ParseException {
-        try (SearcherProvider sp = searcherProvider.connect()) {
-          return countHits(query, virtualWikiNames, languages, sp);
-        }
-      }
     };
+    ReflectionTestUtils.setField(plugin, "searcherProvider", searcherProvider);
   }
 
   private Document createDocument(int index) {
@@ -136,20 +130,20 @@ public class LucenePluginSearchTest extends AbstractComponentTest {
   }
 
   @Test
-  public void test_countHits_matchingAndNonMatching() throws Exception {
+  public void test_getTotalHitCount_releasesProvider() throws Exception {
+    searcherProvider.disconnect();
     expect(getWikiMock().Param(eq(LucenePlugin.PROP_ANALYZER), anyObject(String.class)))
         .andReturn(StandardAnalyzer.class.getName()).anyTimes();
 
     replayDefault();
-    assertEquals(5, plugin.countHits("hello", null, null, searcherProvider));
-    assertEquals(0, plugin.countHits("nonexistent", null, null, searcherProvider));
+    assertEquals(5, plugin.getTotalHitCount("hello", null, null));
+    assertTrue(searcherProvider.isIdle());
+    assertEquals(0, plugin.getTotalHitCount("nonexistent", null, null));
+    assertTrue(searcherProvider.isIdle());
     verifyDefault();
     assertTrue(observedCollectorSizes.isEmpty());
     assertEquals(2, searchPassCount);
-    assertFalse(searcherProvider.hasSearchResultsForCurrentThread());
-    searcherProvider.disconnect();
     searcherProvider.markToClose();
-    assertTrue(searcherProvider.isIdle());
     assertTrue(searcherProvider.isClosed());
   }
 
