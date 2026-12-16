@@ -268,9 +268,54 @@ public class LuceneSearchResultTest extends AbstractComponentTest {
     assertEquals(42, result.getSize());
     result.setOffset(10);
     assertEquals(43, result.getSize());
-    result.setLimit(20);
+    result.setLimit(0);
     assertEquals(44, result.getSize());
     verifyDefault();
+  }
+
+  @Test
+  public void test_getSize_skipChecks_boundedLimit_reusesRankedSearchForPage() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+    result.setOffset(10).setLimit(20);
+    SearchResults sResultsMock = createDefaultMock(SearchResults.class);
+    SearchResult hitMock = createDefaultMock(SearchResult.class);
+    DocumentReference docRef = new DocumentReference("wiki", "Space", "Doc");
+
+    expect(lucenePluginMock.getSearchResultsWithoutChecks(eq(query.getQueryString()),
+        anyObject(String[].class), isNull(String.class), eq(""), eq(30), same(context)))
+            .andReturn(sResultsMock).once();
+    expect(sResultsMock.getTotalHitcount()).andReturn(42).once();
+    expect(sResultsMock.getResults(11, 20)).andReturn(Arrays.asList(hitMock)).once();
+    expect(hitMock.getReference()).andReturn(docRef).once();
+
+    replayDefault();
+    int size = result.getSize();
+    List<EntityReference> page = result.getResults();
+    verifyDefault();
+
+    assertEquals(42, size);
+    assertEquals(Arrays.asList(docRef), page);
+    assertSame(sResultsMock, result.searchResultsCache);
+  }
+
+  @Test
+  public void test_getSize_skipChecks_zeroLimit_countOnlyWithoutSearch() throws Exception {
+    LuceneQuery query = new LuceneQuery();
+    LuceneSearchResult result = newResult(query, null, null, true);
+    result.setLimit(0);
+
+    expect(lucenePluginMock.getTotalHitCount(eq(query.getQueryString()), isNull(String.class),
+        eq(""))).andReturn(42).once();
+
+    replayDefault();
+    int size = result.getSize();
+    List<EntityReference> page = result.getResults();
+    verifyDefault();
+
+    assertEquals(42, size);
+    assertTrue(page.isEmpty());
+    assertNull(result.searchResultsCache);
   }
 
   @Test
