@@ -14,9 +14,17 @@ public class CelMailSenderService implements IMailSenderRole {
 
   private IMailObjectRole injectedMailObject;
 
-  // chars - a-z A-Z 0-9 œ à á â ã ä å æ ç è é ê ë ì í î ï ð ñ ò ó ô õ ö ø ù ú û ü ý þ ÿ
-  public static final String EMAIL_VALIDATION_REGEX = "^[\\w\\-\\u0153\\u00E0-\\u00F6\\u00F8-\\u00FF.+]+[@][\\w\\-\""
-      + "\u0153\\u00E0-\\u00F6\\u00F8-\\u00FF]+([.]([\\w\\-\\u0153\\u00E0-\\u00F6\\u00F8-\\u00FF]+))+$";
+  private static final String LETTERS = "a-zA-Z\u0153\u0152\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF";
+  private static final String DOMAIN_CHARS = LETTERS + "0-9";
+  private static final String DOMAIN_LABEL = "[" + DOMAIN_CHARS + "](?:[" + DOMAIN_CHARS
+      + "-]{0,61}[" + DOMAIN_CHARS + "])?";
+  private static final String TOP_LEVEL_DOMAIN = "(?:[" + LETTERS
+      + "]{1,63}|[xX][nN]--[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,57}[a-zA-Z0-9])?)";
+  // Use a hex escape for '/' because XWiki field validation wraps the regex in slash delimiters.
+  private static final String LOCAL_ATOM = "[" + DOMAIN_CHARS + "!#$%&'*+=?^_`{|}~\\x2F-]+";
+  public static final String EMAIL_VALIDATION_REGEX = "^(?=.{1,254}$)(?=.{1,64}@)" + LOCAL_ATOM
+      + "(?:\\." + LOCAL_ATOM + ")*@(?:" + DOMAIN_LABEL + "\\.)+" + TOP_LEVEL_DOMAIN
+      + "(?![\\s\\S])";
 
   public static final String EMAIL_VALIDATION_REGEX_CLASS_DEFINITIONS = "/" + EMAIL_VALIDATION_REGEX
       + "/";
@@ -49,7 +57,7 @@ public class CelMailSenderService implements IMailSenderRole {
 
   @Override
   public boolean isValidEmail(String email) {
-    return email.matches(getEmailValidationRegex());
+    return (email != null) && email.matches(getEmailValidationRegex());
   }
 
   /**
